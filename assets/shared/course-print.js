@@ -116,12 +116,21 @@ async function capturePart(part,i){
  try{
   const doc=frame.contentDocument,win=frame.contentWindow,main=doc.querySelector("main");
   if(doc.documentElement.classList.contains("ag-locked"))throw new Error("Part requires access: "+part.url.pathname);
+  // Do not invoke the source beforeprint bidi mutation before math is stable.
   doc.querySelectorAll("details").forEach(x=>x.open=true);
+  if(win.MathJax?.startup?.promise){try{await timeLimit(win.MathJax.startup.promise,20000)}catch{}}
   win.dispatchEvent(new win.Event("beforeprint"));
   await timeLimit(doc.fonts?.ready,7000);
-  if(win.MathJax?.startup?.promise){try{await timeLimit(win.MathJax.startup.promise,20000);if(typeof win.MathJax.typesetPromise==="function")await timeLimit(win.MathJax.typesetPromise([main]),20000)}catch{}}
-  // Convert rendered CHTML back to its original TeX for portable SVG rendering in the export document.
-  for(const item of Array.from(win.MathJax?.startup?.document?.math||[])){try{if(!item.math||!item.typesetRoot||!main.contains(item.typesetRoot))continue;const t=doc.createTextNode((item.display?"\\[":"\\(")+item.math+(item.display?"\\]":"\\)"));item.typesetRoot.replaceWith(t)}catch{}}
+  // Restore TeX using the actual MathItem, preserving inline/display distinction.
+  // Never run a second source typeset pass on partially wrapped raw TeX.
+  for(const item of Array.from(win.MathJax?.startup?.document?.math||[])){try{
+   if(!item.math||!item.typesetRoot||!main.contains(item.typesetRoot))continue;
+   const node=item.typesetRoot;
+   const wrap=doc.createElement(item.display?"div":"span");
+   wrap.className=item.display?"ag-export-display-tex":"ag-export-inline-tex";
+   wrap.textContent=(item.display?"\\[":"\\(")+item.math+(item.display?"\\]":"\\)");
+   node.replaceWith(wrap);
+  }catch{}}
   const sourceImages=[...main.querySelectorAll("img")];sourceImages.forEach(x=>x.loading="eager");
   await timeLimit(Promise.all(sourceImages.map(x=>x.decode?.().catch(()=>{})||Promise.resolve())),8000);
   const clone=document.importNode(main,true);
@@ -159,9 +168,29 @@ function rawTex(root){
  }
  return found;
 }
+// Remove bidi wrappers from raw TeX only; reunite split delimiters in prose.
+function repairSplitTex(root){
+ for(const e of [...root.querySelectorAll("bdi.ag-ltr-math,span.ag-ltr-math,bdi.math-inline,span.math-inline")].reverse()){
+  if(e.querySelector("math,mjx-container,svg"))continue;
+  if(/\\(?:\[|\]|\(|\)|[a-zA-Z])/.test(e.textContent)||/^[\\()[\]{}]+$/.test(e.textContent.trim())){
+   e.replaceWith(document.createTextNode(e.textContent));
+  }
+ }
+ root.normalize();
+ // Rejoin a delimiter and its body separated by inline markup, without changing prose.
+ for(const e of root.querySelectorAll("p,li,div,span")){
+  if(e.closest("pre,code,math,mjx-container,svg,script,style")||e.querySelector("p,div,li,table,section,figure,math,mjx-container,svg"))continue;
+  const t=e.textContent;
+  if(/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/.test(t)&&[...e.children].every(c=>c.matches("bdi,span,em,i,b,strong"))){
+   if(e.children.length&&[...e.children].some(c=>/\\[()[\]]/.test(c.textContent)))e.textContent=t;
+  }
+ }
+ root.normalize();
+}
 async function renderRemainingMath(){
+ repairSplitTex(holder);
  let pending=rawTex(holder);
- if(!pending.length)return;
+ if(!pending.length){if(holder.querySelector("mjx-merror,[data-mjx-error],[data-mml-node=\"merror\"]"))throw new Error("Invalid mathematical expression | تعبير رياضي غير صالح");return;}
  setStatus("Rendering mathematical equations","تنسيق المعادلات الرياضية");
  // Some Android browsers do not finish MathJax in an off-screen frame.
  // Use SVG with a local glyph cache, avoiding missing CHTML fonts and cross-frame references.
@@ -182,7 +211,7 @@ async function renderRemainingMath(){
  if(!ready)throw new Error("Mathematics renderer could not load. Check the connection and retry. | تعذر تحميل محرك المعادلات الرياضية. تحقق من الاتصال وأعد المحاولة.");
  await window.MathJax.typesetPromise([holder]);
  pending=rawTex(holder);
- if(pending.length||holder.querySelector("mjx-merror,[data-mjx-error]"))throw new Error("Some equations could not be formatted; PDF export stopped to avoid raw LaTeX. | تعذر تنسيق بعض المعادلات؛ أوقف التصدير لتجنب ظهور أكواد LaTeX.");
+ if(pending.length||holder.querySelector("mjx-merror,[data-mjx-error],[data-mml-node=\"merror\"],g[data-mml-node=\"merror\"]"))throw new Error("Some equations could not be formatted; PDF export stopped to avoid raw LaTeX. | تعذر تنسيق بعض المعادلات؛ أوقف التصدير لتجنب ظهور أكواد LaTeX.");
 }
 
 async function prepare(){
@@ -196,6 +225,45 @@ async function prepare(){
  cover.hidden=false;progress.max=course.parts.length;
  for(let i=0;i<course.parts.length;i++){setStatus("Preparing part "+(i+1)+" of "+course.parts.length,"تجهيز الجزء "+(i+1)+" من "+course.parts.length);await capturePart(course.parts[i],i);progress.value=i+1}
  await renderRemainingMath();
+ // Lock SVG math dimensions to its own em/ex metrics; course figure rules
+ // must never resize a math glyph to the width of a page.
+ for(const m of holder.querySelectorAll("mjx-container")){
+  const display=m.getAttribute("display")==="true"||!!m.closest(".ag-export-display-tex");
+  m.classList.add(display?"ag-export-math-display":"ag-export-math-inline");
+  m.style.setProperty("display",display?"block":"inline-block","important");
+  m.style.setProperty("width","auto","important");
+  m.style.setProperty("max-width","100%","important");
+  m.style.setProperty("font-size","1em","important");
+  m.style.setProperty("margin",display?".45em 0":"0","important");
+  m.style.setProperty("vertical-align","baseline","important");
+  m.style.setProperty("direction","ltr","important");
+  m.style.setProperty("unicode-bidi","isolate","important");
+  m.style.setProperty("color","#111","important");
+  const svg=m.querySelector(":scope > svg");
+  if(svg){
+   const w=svg.getAttribute("width"),h=svg.getAttribute("height");
+   if(w)svg.style.setProperty("width",w,"important");
+   if(h)svg.style.setProperty("height",h,"important");
+   svg.style.setProperty("display","inline-block","important");
+   svg.style.setProperty("max-width",display?"100%":"none","important");
+   svg.style.setProperty("min-width","0","important");
+   svg.style.setProperty("margin","0","important");
+   svg.style.setProperty("overflow","visible","important");
+   svg.style.setProperty("color","#111","important");
+   svg.style.setProperty("fill","currentColor","important");
+   svg.style.setProperty("flex","none","important");
+  }
+ }
+ // Preserve inline wrappers even under high-specificity inherited print rules.
+ for(const e of holder.querySelectorAll(".ag-export-inline-tex,.ag-ltr-math,.math-inline")){
+  if(e.closest("svg,math,mjx-container"))continue;
+  e.style.setProperty("display","inline","important");
+  e.style.setProperty("width","auto","important");
+  e.style.setProperty("margin","0","important");
+  e.style.setProperty("direction","ltr","important");
+  e.style.setProperty("unicode-bidi","isolate","important");
+ }
+
  await timeLimit(document.fonts?.ready,10000);
  const images=[...holder.querySelectorAll("img")];await timeLimit(Promise.all(images.map(x=>x.decode?.().catch(()=>{})||Promise.resolve())),10000);
  const failed=images.filter(x=>!x.complete||x.naturalWidth===0).length;
