@@ -1,0 +1,72 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>الجزء الخامس | MATLAB • البرمجة في الطاقة 2</title><style>
+*{box-sizing:border-box}body{background:#091624;color:#f3f8ff;font:18px/1.75 Arial,sans-serif;margin:0 auto;padding:20px;width:min(100%,990px)}a,summary{color:#85dcff}nav,header{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between}h1,h2,h3,p{margin:.45em 0}h1{font-size:clamp(25px,4vw,38px)}h2{margin-top:1.7em;color:#ffc452;font-size:1.35em}h3{font-size:1.18em}article{padding:clamp(14px,3vw,26px);margin:16px 0;background:#14273c;border:1px solid #34526e;border-radius:16px}[lang=en],pre,output{direction:ltr;text-align:left;display:block;unicode-bidi:isolate}[lang=en]{color:#c1d5e8;font-size:.93em}pre{background:#071321;padding:15px;overflow:auto;font:15px/1.55 monospace;border-radius:10px}summary,button{cursor:pointer}button{background:#163950;color:white;border:1px solid #54809c;padding:7px 14px;border-radius:8px;font:inherit;font-size:15px}output{color:#89edbb;overflow-wrap:anywhere;font-family:monospace}summary{margin:12px 0} @media print{body,article,pre,output,[lang=en],h2,summary{color:black;background:white}body{font-size:11pt;padding:0}pre{white-space:pre-wrap;font-size:10pt}nav,header,button,summary{display:none}article{break-inside:avoid;padding:10px}h2{break-after:avoid}}
+</style><header><a href="power-programming-2.html">البرمجة في الطاقة 2</a><b dir="ltr">PART 05 · MATLAB</b><button onclick="print()">طباعة / PDF</button></header><h1>الجزء الخامس | مسائل منظومات القدرة</h1><nav><a href="#a">المحاضرة 1 · المسائل 1–4</a><a href="#b">المحاضرة 2 · المسائل 5–8</a><button id="all">تحميل الأكواد / MATLAB .m</button></nav><h2 id="a">المحاضرة 1 · الحمل والاستطاعة والمولدات والمحولات</h2><article><h3>1. منحنى الحمل اليومي</h3><strong lang="en">Daily load curve</strong><p>تبدأ فترات اليوم عند الساعات 0 و6 و10 و18 و22. الحمل الثابت في كل فترة هو على الترتيب 20 و35 و30 و50 و25 ميغاواط. ارسم المنحنى واحسب الطاقة ومعامل الحمل.</p><p lang="en">Plot the five load blocks and compute daily energy and load factor.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>t = [0 6 10 18 22 24];
+P = [20 35 30 50 25]; % MW
+E_MWh = sum(P.*diff(t))
+LF = E_MWh/(24*max(P))
+figure; stairs(t,[P P(end)],&#x27;LineWidth&#x27;,2)
+xlim([0 24]); grid on
+xlabel(&#x27;Hour&#x27;); ylabel(&#x27;P (MW)&#x27;)</pre><output>E = 750 MWh | LF = 0.625</output></details></article><article><h3>2. الاستطاعة اللحظية والعقدية</h3><strong lang="en">Instantaneous and complex power</strong><p>يغذي منبع أحادي الطور بتردد 50 هرتز حملا بجهد فعال 230 فولت وتيار فعال 10 أمبير متأخر 30 درجة. ارسم الاستطاعة اللحظية لدورة واحدة وقارن متوسطها بالجزء الحقيقي من الاستطاعة العقدية.</p><p lang="en">Plot one cycle of p(t) and compare its mean with real(S) for a lagging current.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>f = 50; V = 230; I = 10; phi = pi/6;
+t = (0:999)/(1000*f);
+w = 2*pi*f;
+v = sqrt(2)*V*cos(w*t);
+i = sqrt(2)*I*cos(w*t-phi);
+p = v.*i;
+S = V*conj(I*exp(-1j*phi))
+disp([mean(p) real(S) imag(S)])
+figure; plot(1000*t,p); grid on
+xlabel(&#x27;Time (ms)&#x27;); ylabel(&#x27;p (W)&#x27;)</pre><output>mean(p) = 1991.86 W | S = 1991.86 + j1150 VA</output></details></article><article><h3>3. تقاسم الحمل بين مولدين</h3><strong lang="en">Generator dispatch</strong><p>يغذي مولدان حملا قدره 90 ميغاواط دون ضياعات. كلفة الساعة لكل مولد بالدولار مبينة في الكود. ابحث بخطوة 1 ميغاواط عن أرخص توزيع، ضمن مجال 20 إلى 70 للأول و15 إلى 60 للثاني.</p><p lang="en">Minimize hourly fuel cost by testing feasible generator outputs in 1 MW increments.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>P1 = 20:70; P2 = 90-P1;
+ok = P2&gt;=15 &amp; P2&lt;=60;
+C1 = 0.02*P1.^2 + 8*P1;
+C2 = 0.03*P2.^2 + 7*P2;
+C = C1+C2; C(~ok) = Inf;
+[c,k] = min(C);
+disp([P1(k) P2(k) c])</pre><output>P1 = 44 MW | P2 = 46 MW | Cost = 776.20 USD/h</output></details></article><article><h3>4. ضياعات محولة قدرة</h3><strong lang="en">Transformer losses</strong><p>ضياعات اللاحمل 2 كيلوواط وضياعات الحمل الاسمي 8 كيلوواط. احسب الضياعات الكلية عند ربع الحمل ونصفه وثلاثة أرباعه والحمل الكامل، وحدد متى تتساوى ضياعات النحاس والحديد.</p><p lang="en">Compute total losses at four loading levels and find where copper and core losses are equal.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>x = [0.25 0.50 0.75 1];
+P0 = 2; Pk = 8; % kW
+loss_kW = P0 + Pk*x.^2
+x_equal = sqrt(P0/Pk)</pre><output>Loss (kW) = [2.5 4 6.5 10] | x = 0.50</output></details></article><h2 id="b">المحاضرة 2 · خطوط النقل وسريان الحمولة والقصر والتعويض</h2><article><h3>5. محاكاة خطين بنموذج π الاسمي</h3><strong lang="en">Nominal π transmission lines</strong><p>قارن خطين بطولي 50 و150 كم يغذيان حملا ثلاثي الطور متوازنا عند جهد خط 110 كيلوفولت. استخدم معاوقة الطور وقبولية التفرع لكل كيلومتر في الكود. احسب جهد الإرسال بين الخطوط وضياعات الاستطاعة الفعلية لكل خط.</p><p lang="en">For a 40 MW, 15 MVAr receiving load, compare sending voltages and active losses for two line lengths.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>Vr = 110e3/sqrt(3); % phase voltage, V
+S = (40+15j)*1e6; % three-phase VA
+Ir = conj(S/(3*Vr));
+for L = [50 150]
+    Z = (0.1+0.4j)*L; % ohm
+    Y = 3e-6j*L; % S
+    I = Ir + Y*Vr/2;
+    Vs = Vr + Z*I;
+    Is = I + Y*Vs/2;
+    loss = real(3*Vs*conj(Is)-S);
+    disp([L sqrt(3)*abs(Vs)/1e3 loss/1e6])
+end</pre><output>km | kV | MW → 50 | 114.573 | 0.743  •  150 | 123.801 | 2.170</output></details></article><article><h3>6. سريان الحمولة في شبكة بعقدتين</h3><strong lang="en">Two-bus load flow</strong><p>على أساس 100 ميغافولت أمبير، جهد العقدة المرجعية 1 بزاوية صفر، ومعاوقة الخط موضحة في الكود بالواحدة النسبية. يغذي الخط حملا ثابتا قدره 80 ميغاواط و40 ميغافار. احسب مقدار جهد الحمل وزاويته وضياعات الخط بالتكرار.</p><p lang="en">Solve for the receiving voltage and line loss with a constant PQ load and a 1∠0° pu slack bus.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>Z = 0.03+0.08j; % pu
+for Q = 0.4
+    S = 0.8+1j*Q; V = 1;
+    for k = 1:100
+        Vnew = 1-Z*conj(S/V);
+        err = abs(Vnew-V);
+        V = Vnew;
+        if err &lt; 1e-10, break; end
+    end
+    assert(err &lt; 1e-10,&#x27;No convergence&#x27;)
+    I = conj(S/V);
+    lossMW = 100*real(Z)*abs(I)^2;
+    disp([Q abs(V) angle(V)*180/pi lossMW])
+end</pre><output>Q (pu) | V (pu) | angle (deg) | loss (MW) → 0.4 | 0.93882 | −3.175 | 2.723</output></details></article><article><h3>7. تيار قصر ثلاثي الطور</h3><strong lang="en">Three-phase fault current</strong><p>احسب القيمة الفعالة للمركبة المتناظرة لتيار قصر معدني ثلاثي الطور عند قضبان 11 كيلوفولت، ثم عند نهاية مغذ. جهد ما قبل العطل 1 بالواحدة النسبية وأساس الاستطاعة 100 ميغافولت أمبير. أهمل تيارات الأحمال واستخدم معاوقتي المصدر والمغذ على الأساس نفسه.</p><p lang="en">Compare symmetrical RMS fault currents at the bus and feeder end using the same 100 MVA, 11 kV base.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>Ib = 100e6/(sqrt(3)*11e3);
+Zs = 0.15j; Zf = 0.10j; % pu
+Zth = [Zs Zs+Zf];
+Ik_kA = abs(1./Zth)*Ib/1000</pre><output>Bus = 34.99 kA | Feeder end = 20.99 kA</output></details></article><article><h3>8. أثر تعويض الاستطاعة الردية</h3><strong lang="en">Reactive power compensation</strong><p>أعد حل المسألة 6 بعد حقن استطاعة ردية ثابتة قدرها 30 ميغافار عند الحمل. قارن الجهد والضياعات قبل التعويض وبعده، وتحقق من بلوغ الجهد 0.95 بالواحدة النسبية.</p><p lang="en">Inject a fixed 30 MVAr at the load bus. Does the voltage reach 0.95 pu? Compare active losses.</p><details><summary>عرض الحل والتحقق | MATLAB solution</summary><button onclick="copyCode(this)">نسخ الكود</button><pre>Z = 0.03+0.08j; % pu
+for Q = [0.4 0.1]
+    S = 0.8+1j*Q; V = 1;
+    for k = 1:100
+        Vnew = 1-Z*conj(S/V);
+        err = abs(Vnew-V);
+        V = Vnew;
+        if err &lt; 1e-10, break; end
+    end
+    assert(err &lt; 1e-10,&#x27;No convergence&#x27;)
+    I = conj(S/V);
+    lossMW = 100*real(Z)*abs(I)^2;
+    disp([Q abs(V) angle(V)*180/pi lossMW])
+end</pre><output>V = 0.93882 → 0.96483 pu ≥ 0.95 pu | Loss = 2.723 → 2.095 MW</output></details></article><script>
+const blocks=[...document.querySelectorAll('pre')];
+async function copyCode(b){try{await navigator.clipboard.writeText(b.nextElementSibling.textContent);b.textContent='تم النسخ'}catch{getSelection().selectAllChildren(b.nextElementSibling);b.textContent='حدد الكود للنسخ اليدوي'}}
+document.querySelector('#all').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([blocks.map((e,i)=>'%% Problem '+(i+1)+'\n'+e.textContent).join('\n\n')],{type:'text/plain'}));a.download='Power_Systems_05.m';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+let closed;onbeforeprint=()=>{closed=[...document.querySelectorAll('details:not([open])')];closed.forEach(e=>e.open=true)};onafterprint=()=>closed?.forEach(e=>e.open=false);
+</script></html>
