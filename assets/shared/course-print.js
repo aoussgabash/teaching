@@ -116,11 +116,12 @@ async function capturePart(part,i){
  try{
   const doc=frame.contentDocument,win=frame.contentWindow,main=doc.querySelector("main");
   if(doc.documentElement.classList.contains("ag-locked"))throw new Error("Part requires access: "+part.url.pathname);
-  await timeLimit(doc.fonts?.ready,7000);
-  if(win.MathJax?.startup?.promise)await timeLimit(win.MathJax.startup.promise.catch(()=>{}),15000);
-  else if([...doc.scripts].some(x=>/mathjax/i.test(x.src))&&!doc.querySelector("mjx-container"))warnings.push("MathJax could not be confirmed: "+part.url.pathname);
-  win.dispatchEvent(new win.Event("beforeprint"));
   doc.querySelectorAll("details").forEach(x=>x.open=true);
+  win.dispatchEvent(new win.Event("beforeprint"));
+  await timeLimit(doc.fonts?.ready,7000);
+  if(win.MathJax?.startup?.promise){try{await timeLimit(win.MathJax.startup.promise,20000);if(typeof win.MathJax.typesetPromise==="function")await timeLimit(win.MathJax.typesetPromise([main]),20000)}catch{}}
+  // Convert rendered CHTML back to its original TeX for portable SVG rendering in the export document.
+  for(const item of Array.from(win.MathJax?.startup?.document?.math||[])){try{if(!item.math||!item.typesetRoot||!main.contains(item.typesetRoot))continue;const t=doc.createTextNode((item.display?"\\[":"\\(")+item.math+(item.display?"\\]":"\\)"));item.typesetRoot.replaceWith(t)}catch{}}
   const sourceImages=[...main.querySelectorAll("img")];sourceImages.forEach(x=>x.loading="eager");
   await timeLimit(Promise.all(sourceImages.map(x=>x.decode?.().catch(()=>{})||Promise.resolve())),8000);
   const clone=document.importNode(main,true);
@@ -146,6 +147,44 @@ async function capturePart(part,i){
   const li=document.createElement("li"),a=document.createElement("a");a.href="#"+root.id;a.append(document.createTextNode(part.en));if(part.ar){const span=document.createElement("span");span.lang="ar";span.dir="rtl";span.textContent=part.ar;a.append(span)}li.append(a);toc.append(li);
  } finally {frame.remove()}
 }
+
+/* Render any remaining TeX in the assembled document with independent SVG glyphs.
+   Native MathML and already-rendered MathJax nodes are left unchanged. */
+function rawTex(root){
+ const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+ const found=[];let node;
+ while((node=walker.nextNode())){
+  if(node.parentElement?.closest("script,style,pre,code,kbd,samp,textarea,math,mjx-container,svg"))continue;
+  if(/\\(?:\[|\(|begin\{)/.test(node.nodeValue))found.push(node);
+ }
+ return found;
+}
+async function renderRemainingMath(){
+ let pending=rawTex(holder);
+ if(!pending.length)return;
+ setStatus("Rendering mathematical equations","تنسيق المعادلات الرياضية");
+ // Some Android browsers do not finish MathJax in an off-screen frame.
+ // Use SVG with a local glyph cache, avoiding missing CHTML fonts and cross-frame references.
+ window.MathJax={tex:{inlineMath:[["\\(","\\)"]],displayMath:[["\\[","\\]"]],processEnvironments:true},svg:{fontCache:"local"},startup:{typeset:false},options:{skipHtmlTags:["script","noscript","style","textarea","pre","code","annotation","annotation-xml","math","mjx-container","svg"]}};
+ const sources=["https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js","https://unpkg.com/mathjax@3.2.2/es5/tex-svg.js"];
+ let ready=false;
+ for(const src of sources){
+  try{
+   await new Promise((resolve,reject)=>{
+    const el=document.createElement("script");el.src=src;el.async=true;
+    const timer=setTimeout(()=>{el.remove();reject(new Error("MathJax load timeout"))},30000);
+    el.onload=()=>{clearTimeout(timer);resolve()};el.onerror=()=>{clearTimeout(timer);el.remove();reject(new Error("MathJax load failed"))};document.head.append(el);
+   });
+   if(window.MathJax?.startup?.promise)await Promise.race([window.MathJax.startup.promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error("MathJax startup timeout")),30000))]);
+   if(typeof window.MathJax?.typesetPromise==="function"){ready=true;break}
+  }catch{}
+ }
+ if(!ready)throw new Error("Mathematics renderer could not load. Check the connection and retry. | تعذر تحميل محرك المعادلات الرياضية. تحقق من الاتصال وأعد المحاولة.");
+ await window.MathJax.typesetPromise([holder]);
+ pending=rawTex(holder);
+ if(pending.length||holder.querySelector("mjx-merror,[data-mjx-error]"))throw new Error("Some equations could not be formatted; PDF export stopped to avoid raw LaTeX. | تعذر تنسيق بعض المعادلات؛ أوقف التصدير لتجنب ظهور أكواد LaTeX.");
+}
+
 async function prepare(){
  if(!/^[a-z0-9][a-z0-9-]*\.html$/i.test(courseFile)||courseFile==="course-print.html")throw new Error("Invalid course address. | عنوان المقرر غير صالح.");
  const courseURL=new URL(courseFile,location.href);$("ag-print-back").href=courseURL.href;
@@ -156,6 +195,7 @@ async function prepare(){
  $("ag-print-date").textContent=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Damascus",day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date());
  cover.hidden=false;progress.max=course.parts.length;
  for(let i=0;i<course.parts.length;i++){setStatus("Preparing part "+(i+1)+" of "+course.parts.length,"تجهيز الجزء "+(i+1)+" من "+course.parts.length);await capturePart(course.parts[i],i);progress.value=i+1}
+ await renderRemainingMath();
  await timeLimit(document.fonts?.ready,10000);
  const images=[...holder.querySelectorAll("img")];await timeLimit(Promise.all(images.map(x=>x.decode?.().catch(()=>{})||Promise.resolve())),10000);
  const failed=images.filter(x=>!x.complete||x.naturalWidth===0).length;
