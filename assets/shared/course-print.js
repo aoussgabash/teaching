@@ -1,0 +1,170 @@
+/* Central full-course export. Parts are read from the published course library,
+   not from a fixed list. Source scripts run only in temporary same-origin frames. */
+(() => {
+"use strict";
+const $=id=>document.getElementById(id);
+const status=$("ag-print-status"), progress=$("ag-print-progress"), save=$("ag-print-save"), note=$("ag-print-note"), retry=$("ag-print-retry");
+const holder=$("ag-print-parts"), cover=$("ag-print-cover"), toc=$("ag-print-toc");
+const warnings=[];
+const courseFile=new URLSearchParams(location.search).get("course")||"";
+const timeLimit=(p,ms)=>Promise.race([Promise.resolve(p),new Promise(resolve=>setTimeout(resolve,ms))]);
+const setStatus=(en,ar)=>status.textContent=en+" | "+ar;
+function fail(message){setStatus("Export unavailable","تعذر تجهيز الملف");note.hidden=false;note.textContent=message;retry.hidden=false;save.disabled=true;$("ag-print-document").setAttribute("aria-busy","false")}
+function frameFor(url){
+ return new Promise((resolve,reject)=>{
+  const frame=document.createElement("iframe");frame.className="ag-source-frame";frame.title="Course source";frame.setAttribute("aria-hidden","true");frame.tabIndex=-1;
+  let done=false;
+  const finish=error=>{if(done)return;done=true;clearTimeout(timer);frame.onload=null;if(error){frame.remove();reject(error)}else resolve(frame)};
+  const check=()=>{try{const d=frame.contentDocument;if(!d||frame.contentWindow.location.href==="about:blank"||!d.querySelector("main"))return false;return true}catch{return false}};
+  const timer=setTimeout(()=>check()?finish():finish(new Error("Could not load "+url.pathname)),45000);
+  frame.onload=()=>{if(check())finish();else if(frame.contentWindow.location.href!=="about:blank")finish(new Error("Source page unavailable: "+url.pathname))};
+  frame.onerror=()=>finish(new Error("Source page unavailable: "+url.pathname));frame.src=url.href;document.body.append(frame);
+ });
+}
+function collectParts(doc,base){
+ const library=doc.querySelector("[data-ag-pdf-library]");
+ if(!library)throw new Error("Course export is not configured. | لم يضبط تصدير هذا المقرر.");
+ if(doc.documentElement.classList.contains("ag-locked"))throw new Error("Open the course and enter its password first. | افتح المقرر وأدخل كلمة المرور أولا.");
+ const prefix=library.dataset.coursePrefix,seen=new Set(),parts=[];
+ if(!prefix)throw new Error("Missing course prefix");
+ const pattern=new RegExp("^"+prefix.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"-(?:part|lecture)[0-9]+\\.html$","i");
+ for(const a of library.querySelectorAll("a[href]")){
+  if(a.closest("[hidden],[aria-disabled='true'],.planned,.locked,.disabled")||a.hasAttribute("disabled"))continue;
+  const url=new URL(a.getAttribute("href"),base);
+  if(url.origin!==location.origin||url.pathname.includes("..")||!pattern.test(url.pathname.split("/").pop())&&!a.hasAttribute("data-ag-pdf-part"))continue;
+  if(!url.pathname.endsWith(".html")||seen.has(url.pathname))continue;seen.add(url.pathname);url.hash="";url.search="";
+  const card=a.closest("article,.part-card")||a;
+  const en=card.querySelector("h3[lang='en'],h2[lang='en'],h3,h2");
+  const ar=card.querySelector("h2[lang='ar'],h3[lang='ar'],.ar[lang='ar'],.ar");
+  parts.push({url,en:en?.textContent.trim()||"",ar:ar?.textContent.trim()||""});
+ }
+ if(!parts.length)throw new Error("No published parts found. | لا توجد أجزاء منشورة.");
+ return {en:library.dataset.courseEn||doc.title,ar:library.dataset.courseAr||"",parts};
+}
+function splitSelectors(s){
+ let list=[],start=0,depth=0,quote="",escape=false;
+ for(let i=0;i<s.length;i++){const c=s[i];if(escape){escape=false;continue}if(c==="\\"){escape=true;continue}if(quote){if(c===quote)quote="";continue}if(c==="'"||c==='"'){quote=c;continue}if(c==="("||c==="[")depth++;else if(c===")"||c==="]")depth--;else if(c===","&&depth===0){list.push(s.slice(start,i));start=i+1}}
+ list.push(s.slice(start));return list.map(x=>x.trim()).filter(Boolean);
+}
+function rewriteURLs(s,ids,base){
+ return s.replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g,(all,q,v)=>{
+  v=v.trim();if(v[0]==="#")return 'url("#'+(ids.get(v.slice(1))||v.slice(1))+'")';
+  if(/^(data:|blob:)/i.test(v))return all;
+  try{return 'url("'+new URL(v,base).href+'")'}catch{return all}
+ });
+}
+function rewriteSelector(sel,ids,scope){
+ sel=sel.replace(/:root\b/g,".ag-source-html")
+ .replace(/(^|[\s>+~,(])html(?=[:.#\[\s>+~),]|$)/gi,"$1.ag-source-html")
+ .replace(/(^|[\s>+~,(])body(?=[:.#\[\s>+~),]|$)/gi,"$1.ag-source-body")
+ .replace(/#([A-Za-z_][\w-]*)/g,(all,id)=>"#"+(ids.get(id)||id));
+ return scope+" "+sel;
+}
+function scopedStyles(doc,ids,scope){
+ const out=[];
+ const walk=(rules,base)=>{
+  for(const rule of rules){
+   if(rule.type===1){const sels=splitSelectors(rule.selectorText).map(x=>rewriteSelector(x,ids,scope));if(sels.length)out.push(sels.join(",")+"{"+rewriteURLs(rule.style.cssText,ids,base)+"}")}
+   else if(rule.type===4){const media=rule.media.mediaText.toLowerCase();if(media.split(",").some(x=>/^\s*(print|all)\s*$/.test(x)||/^\s*print\s+and\b/.test(x)))walk(rule.cssRules,base)}
+   else if(rule.type===5){out.push(rewriteURLs(rule.cssText,ids,base))}
+   else if(rule.type===12){if(CSS.supports(rule.conditionText))walk(rule.cssRules,base)}
+   else if(rule.type===3&&rule.styleSheet){try{walk(rule.styleSheet.cssRules,rule.href||base)}catch{}}
+  }
+ };
+ for(const sheet of doc.styleSheets){try{walk(sheet.cssRules,sheet.href||doc.baseURI)}catch{warnings.push("A source stylesheet could not be read: "+(sheet.href||"inline"))}}
+ return out.join("\n");
+}
+function staticQuiz(doc,main,clone){
+ if(main.querySelector(".print-quiz"))return;
+ const quiz=main.querySelector("#quiz"),target=clone.querySelector("#quiz");
+ if(!quiz||!target)return;
+ const tabs=[...quiz.querySelectorAll("button[data-quiz]")],buttonQuestions=[...quiz.querySelectorAll(".q")].filter(x=>x.querySelector("button[onclick]"));
+ if(!tabs.length&&!buttonQuestions.length)return;
+ const section=document.createElement("section");section.className="ag-static-quiz";const title=quiz.querySelector("h2");if(title)section.append(document.importNode(title,true));
+ const appendQuestions=items=>{for(const q of items){const card=document.createElement("div");card.className="ag-static-question";const c=document.importNode(q,true);
+  c.querySelectorAll(".feedback,.explanation,.result").forEach(e=>e.remove());
+  let index=0;
+  for(const b of [...c.querySelectorAll("button")]){const p=document.createElement("p");p.className="ag-static-option";p.append(document.createTextNode(String.fromCharCode(65+index++)+") "));p.append(...b.childNodes);b.replaceWith(p)}
+  index=0;for(const label of [...c.querySelectorAll("label")]){const inp=label.querySelector("input[type=radio]");if(!inp)continue;inp.remove();label.classList.add("ag-static-option");label.prepend(document.createTextNode(String.fromCharCode(65+index++)+") "))}
+  c.querySelectorAll("input,button").forEach(e=>e.remove());card.append(c);section.append(card);
+ }};
+ if(tabs.length){for(const tab of tabs){tab.click();const h=quiz.querySelector("#quiz-title"),p=quiz.querySelector("#quiz-purpose");if(h)section.append(document.importNode(h,true));if(p)section.append(document.importNode(p,true));appendQuestions(quiz.querySelectorAll("#questions .question"))}}
+ else appendQuestions(buttonQuestions);
+ target.replaceWith(section);
+}
+function rewriteTree(root,ids,base){
+ const references=new Set(["for","aria-labelledby","aria-describedby","aria-controls","aria-owns","headers","list","form"]);
+ for(const el of [root,...root.querySelectorAll("*")]){
+  if(el.id&&ids.has(el.id))el.id=ids.get(el.id);
+  for(const attr of [...el.attributes]){
+   const name=attr.name,value=attr.value;
+   if(name.startsWith("on")){el.removeAttribute(name);continue}
+   if(references.has(name)){el.setAttribute(name,value.split(/\s+/).map(x=>ids.get(x)||x).join(" "));continue}
+   if(name==="href"||name==="xlink:href"){
+    if(value.startsWith("#"))el.setAttribute(name,"#"+(ids.get(value.slice(1))||value.slice(1)));
+    else if(/^(https?:|mailto:|tel:)/i.test(value)){}
+    else if(value&&!/^javascript:/i.test(value)){try{el.setAttribute(name,new URL(value,base).href)}catch{}}
+    else if(/^javascript:/i.test(value))el.removeAttribute(name);continue;
+   }
+   if(name==="src"||name==="poster"){if(value&&!/^(data:|blob:)/i.test(value))try{el.setAttribute(name,new URL(value,base).href)}catch{};continue}
+   if(value.includes("url("))el.setAttribute(name,rewriteURLs(value,ids,base));
+  }
+ }
+}
+async function capturePart(part,i){
+ const frame=await frameFor(part.url);
+ try{
+  const doc=frame.contentDocument,win=frame.contentWindow,main=doc.querySelector("main");
+  if(doc.documentElement.classList.contains("ag-locked"))throw new Error("Part requires access: "+part.url.pathname);
+  await timeLimit(doc.fonts?.ready,7000);
+  if(win.MathJax?.startup?.promise)await timeLimit(win.MathJax.startup.promise.catch(()=>{}),15000);
+  else if([...doc.scripts].some(x=>/mathjax/i.test(x.src))&&!doc.querySelector("mjx-container"))warnings.push("MathJax could not be confirmed: "+part.url.pathname);
+  win.dispatchEvent(new win.Event("beforeprint"));
+  doc.querySelectorAll("details").forEach(x=>x.open=true);
+  const sourceImages=[...main.querySelectorAll("img")];sourceImages.forEach(x=>x.loading="eager");
+  await timeLimit(Promise.all(sourceImages.map(x=>x.decode?.().catch(()=>{})||Promise.resolve())),8000);
+  const clone=document.importNode(main,true);
+  const dstImages=[...clone.querySelectorAll("img")];sourceImages.forEach((img,j)=>{if(!dstImages[j])return;dstImages[j].loading="eager";if(img.currentSrc){dstImages[j].src=img.currentSrc;dstImages[j].removeAttribute("srcset")}});
+  const canvases=[...main.querySelectorAll("canvas")];[...clone.querySelectorAll("canvas")].forEach((c,j)=>{try{const img=document.createElement("img");img.src=canvases[j].toDataURL();img.alt=c.getAttribute("aria-label")||"Chart";img.style.maxWidth="100%";c.replaceWith(img)}catch{warnings.push("Canvas unavailable: "+part.url.pathname)}});
+  staticQuiz(doc,main,clone);
+  clone.querySelectorAll("script,style").forEach(x=>x.remove());
+  clone.querySelectorAll("iframe,video").forEach(x=>{const p=document.createElement("p"),url=x.getAttribute("src");p.textContent=(x.title||"Multimedia | وسائط");if(url){const a=document.createElement("a");a.href=new URL(url,doc.baseURI).href;a.textContent=" — "+a.href;p.append(a)}x.replaceWith(p)});
+  clone.querySelectorAll("details").forEach(x=>x.open=true);
+  clone.querySelectorAll("input[type=radio],input[type=checkbox]").forEach(x=>{x.checked=false;x.removeAttribute("checked")});
+  // MathJax SVGs may refer to a font cache outside the source main.
+  const caches=[...doc.querySelectorAll("svg[id*='MJX-SVG']")].filter(x=>!main.contains(x)).map(x=>document.importNode(x,true));
+  const root=document.createElement("section");root.className="ag-print-part";root.id="ag-print-part-"+(i+1);
+  const html=document.createElement("div"),body=document.createElement("div");html.className="ag-source-html "+doc.documentElement.className;body.className="ag-source-body "+doc.body.className;body.append(clone);html.append(body);root.append(html);
+  if(caches.length){const cache=document.createElement("div");cache.className="ag-source-cache";cache.append(...caches);body.prepend(cache)}
+  const ids=new Map();root.querySelectorAll("[id]").forEach(x=>{if(x.id)ids.set(x.id,"agp"+(i+1)+"-"+x.id)});
+  const styles=scopedStyles(doc,ids,"#"+root.id);
+  rewriteTree(html,ids,doc.baseURI);
+  const style=document.createElement("style");style.dataset.agPartStyle=String(i+1);style.textContent=styles;document.head.append(style);
+  holder.append(root);
+  part.en=part.en||main.querySelector("h1")?.textContent.trim()||"Part "+(i+1);
+  part.ar=part.ar||main.querySelector(".hero [lang=ar]")?.textContent.trim()||"";
+  const li=document.createElement("li"),a=document.createElement("a");a.href="#"+root.id;a.append(document.createTextNode(part.en));if(part.ar){const span=document.createElement("span");span.lang="ar";span.dir="rtl";span.textContent=part.ar;a.append(span)}li.append(a);toc.append(li);
+ } finally {frame.remove()}
+}
+async function prepare(){
+ if(!/^[a-z0-9][a-z0-9-]*\.html$/i.test(courseFile)||courseFile==="course-print.html")throw new Error("Invalid course address. | عنوان المقرر غير صالح.");
+ const courseURL=new URL(courseFile,location.href);$("ag-print-back").href=courseURL.href;
+ const frame=await frameFor(courseURL);
+ let course;try{course=collectParts(frame.contentDocument,courseURL)}finally{frame.remove()}
+ document.title=course.en+" — Full Course PDF";
+ $("ag-print-title-en").textContent=course.en;$("ag-print-title-ar").textContent=course.ar;
+ $("ag-print-date").textContent=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Damascus",day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date());
+ cover.hidden=false;progress.max=course.parts.length;
+ for(let i=0;i<course.parts.length;i++){setStatus("Preparing part "+(i+1)+" of "+course.parts.length,"تجهيز الجزء "+(i+1)+" من "+course.parts.length);await capturePart(course.parts[i],i);progress.value=i+1}
+ await timeLimit(document.fonts?.ready,10000);
+ const images=[...holder.querySelectorAll("img")];await timeLimit(Promise.all(images.map(x=>x.decode?.().catch(()=>{})||Promise.resolve())),10000);
+ const failed=images.filter(x=>!x.complete||x.naturalWidth===0).length;
+ if(failed)warnings.push(failed+" image(s) unavailable / صورة غير متاحة");
+ setStatus("Ready — "+course.parts.length+" published parts","جاهز — جميع الأجزاء المنشورة ("+course.parts.length+")");
+ note.hidden=false;note.textContent="Choose Save as PDF in the print dialog. If page numbers do not appear, enable browser headers and footers. | اختر حفظ بصيغة PDF في نافذة الطباعة. إذا لم يظهر ترقيم الصفحات ففعّل رؤوس الصفحات وتذييلاتها في إعدادات الطباعة.";
+ if(warnings.length)note.textContent+=" ⚠ "+[...new Set(warnings)].join(" · ");
+ $("ag-print-document").setAttribute("aria-busy","false");save.disabled=false;
+}
+save.addEventListener("click",()=>window.print());retry.addEventListener("click",()=>location.reload());
+prepare().catch(e=>fail(String(e.message||e)));
+})();
