@@ -398,6 +398,38 @@ body .hero .ppbar>.pptool:first-child,body .hero .ppbar>.pptool:hover{background
 @media(max-width:600px){body .hero .ppbar>.pptool{flex:1 1 125px!important;font-size:15px!important;padding:9px 6px!important}.ppnav{font-size:14px!important}}
 }
 @media print{.ppbar,.ppnav{display:none!important}}
+</style><style id="part04-responsive-math-fix">
+@media screen{
+main,main.wrap,main.container,main section,main article,main figure,main fieldset,main .pair,main .pair>*,main .unit-head>div,main .hand-solution,main .model,main .expected,main .term-note,main li,main p,main .equation,main .table-scroll{min-width:0;max-width:100%;box-sizing:border-box}
+main .pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+main p,main li,main td,main th,main label,main figcaption{overflow-wrap:anywhere;word-break:normal}
+main .math-responsive-scroll{display:block;direction:ltr!important;unicode-bidi:isolate;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;text-align:left;padding:.15em 0 .3em;white-space:nowrap;overscroll-behavior-inline:contain}
+main .math-responsive-scroll>math{display:inline-block;max-width:none!important;margin:0!important;white-space:nowrap}
+main .math-responsive-table{display:block;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain}
+main .math-responsive-table>table{width:100%;min-width:0}
+main .equation,main .table-scroll,main pre{max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain}
+main img,main svg,main canvas{max-width:100%;height:auto}
+main svg{overflow:hidden}
+main input[type=range]{max-width:100%;min-width:0}
+main bdi,main .math-inline,main .ag-ltr-math{max-width:100%;min-width:0}
+}
+@media screen and (max-width:760px){
+main .pair{grid-template-columns:minmax(0,1fr)!important;gap:8px}
+main .pair [lang=ar]{border-inline-start:0;padding-inline-start:0;border-top:1px solid var(--line);padding-top:8px}
+body main .unit,body main .toc,body main .quiz-section,body main .hero{padding:12px!important}
+main .hand-solution,main .model,main .expected,main .term-note,main .syntax-note,main .exercise{padding:10px}
+main .hand-solution ol,main .code-explain{padding-inline-start:20px}
+main .notes li{grid-template-columns:24px minmax(0,1fr)}
+main .equation{font-size:.96rem;line-height:1.9}
+main .math-responsive-scroll{font-size:clamp(.85rem,3.8vw,1rem)}
+main .math-responsive-scroll>math{font-size:1em!important}
+main .math-responsive-table>table td,main .math-responsive-table>table th{min-width:85px;white-space:normal}
+main .glossary td,main .glossary th{padding:6px}
+main .demo-result{grid-template-columns:repeat(2,minmax(0,1fr))}
+main .unit-head{gap:8px}
+main .unit-head .num{min-width:36px;padding:5px 8px;flex-shrink:0}
+}
+@media print{main .math-responsive-scroll,main .math-responsive-table{display:inline;overflow:visible;white-space:normal}main .math-responsive-table{display:block}}
 </style></head><body>
 <header><nav class="ppnav"><a href="index.html"><b>TE</b> University Teaching</a><a href="power-programming-2.html">← Course | المقرر</a></nav></header>
 <main class="wrap">
@@ -2023,4 +2055,14 @@ document.getElementById('grade').addEventListener('click',function(){
   });
  });
 });
+</script><script id="part04-responsive-math-script">
+(()=>{const root=document.querySelector('main');if(!root)return;
+const screen=matchMedia('screen');let queued=false;const wrapped=new Set();
+function adjust(){queued=false;if(!screen.matches)return;
+root.querySelectorAll('table').forEach(t=>{if(t.parentElement.matches('.math-responsive-table,.table-scroll')||getComputedStyle(t.parentElement).overflowX==='auto')return;const w=document.createElement('div');w.className='math-responsive-table';t.before(w);w.append(t)});
+for(const w of wrapped){if(!w.isConnected){wrapped.delete(w);continue}const m=w.querySelector('math');if(!m)continue;const host=w.parentElement;const avail=host.clientWidth-parseFloat(getComputedStyle(host).paddingLeft||0)-parseFloat(getComputedStyle(host).paddingRight||0);if(m.getBoundingClientRect().width<=avail-4){w.replaceWith(m);wrapped.delete(w)}}
+root.querySelectorAll('math').forEach(m=>{if(m.closest('.math-responsive-scroll,.equation,.lp-proof-eqline,.lp-global-proof-equation,.number-set-symbol'))return;const host=m.closest('p,li,td,th,figcaption,.expected,.curve-value-summary,.matrix-example,.feedback,label')||m.parentElement;const st=getComputedStyle(host);const avail=host.clientWidth-parseFloat(st.paddingLeft||0)-parseFloat(st.paddingRight||0);if(avail<=0||m.getBoundingClientRect().width<=avail-4)return;const w=document.createElement('span');w.className='math-responsive-scroll';w.tabIndex=0;w.setAttribute('role','group');w.setAttribute('aria-label',m.getAttribute('aria-label')||'Equation / معادلة');const parent=m.parentElement;if(parent.tagName==='BDI'&&parent.childNodes.length===1){parent.replaceWith(w);w.append(m)}else{m.before(w);w.append(m)}wrapped.add(w)});
+}
+function schedule(){if(!queued){queued=true;requestAnimationFrame(adjust)}}window.addEventListener('resize',schedule,{passive:true});window.addEventListener('orientationchange',schedule);window.addEventListener('load',schedule);root.addEventListener('click',schedule);document.fonts?.ready.then(schedule);schedule();
+})();
 </script></body></html>
