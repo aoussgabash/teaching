@@ -36,7 +36,7 @@ body.ag-course-print{margin:0;background:#e8edf2;color:#182a39;font:15px/1.65 Ar
 .ag-print-part .ag-source-cache{position:absolute;width:0;height:0;overflow:hidden}
 .ag-source-frame{position:fixed;left:-12000px;top:0;width:1100px;height:900px;opacity:0;pointer-events:none;border:0}
 @media print{
- @page{size:A4 portrait;margin:15mm 15mm 16mm 15mm;@bottom-center{content:counter(page) " / " counter(pages);font:9pt Arial;color:#444}}
+ @page{size:A4 portrait;margin:15mm 15mm 16mm 15mm;@top-left{content:""}@top-center{content:""}@top-right{content:""}@bottom-left{content:""}@bottom-center{content:counter(page) " / " counter(pages);font:9pt Arial;color:#444}@bottom-right{content:""}}
  html,body.ag-course-print{margin:0!important;padding:0!important;background:#fff!important;color:#111!important;width:auto!important;min-width:0!important;overflow:visible!important}
  .ag-print-toolbar,.ag-source-frame,.ag-course-pdf-action{display:none!important}
  #ag-print-viewport{overflow:visible!important;padding:0!important;margin:0!important}
