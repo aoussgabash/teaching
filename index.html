@@ -56,7 +56,7 @@ section{padding:48px 0}.title{text-align:center;margin-bottom:30px}.title h2{fon
 (()=>{'use strict';
 // Client-side access gate only: public GitHub Pages URLs remain directly accessible.
 // Shared introductory password for all courses; update here when needed.
-const semesterPasswords={EF1:'aoussgabash',EF2:'aoussgabash',PP1:'aoussgabash',PP2:'aoussgabash',CS1:'aoussgabash',CS2:'aoussgabash',EPP1:'teaching',EPP2:'teaching',HV1:'teaching',HV2:'teaching'};
+const semesterPasswords={EF1:'aoussgabash',EF2:'aoussgabash2',PP1:'aoussgabash',PP2:'aoussgabash',CS1:'aoussgabash',CS2:'aoussgabash',EPP1:'teaching',EPP2:'teaching',HV1:'teaching',HV2:'teaching'};
 const visibility=document.getElementById('ag-password-visible');visibility.addEventListener('change',()=>{field.type=visibility.checked?'text':'password'});
 const overlay=document.getElementById('ag-access-overlay'),form=document.getElementById('ag-access-form'),field=document.getElementById('ag-access-password'),error=document.getElementById('ag-access-error'),name=document.getElementById('ag-access-name');let active=null,lastFocus=null;
 function close(){overlay.hidden=true;active=null;visibility.checked=false;field.type='password';field.value='';error.textContent='';if(lastFocus)lastFocus.focus()}
