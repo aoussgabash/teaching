@@ -269,21 +269,16 @@ async function prepare(){
  const failed=images.filter(x=>!x.complete||x.naturalWidth===0).length;
  if(failed)warnings.push(failed+" image(s) unavailable / صورة غير متاحة");
  setStatus("Ready — "+course.parts.length+" published parts","جاهز — جميع الأجزاء المنشورة ("+course.parts.length+")");
- note.hidden=false;note.textContent=supportsPageFooter() ? "Choose Save as PDF. The page number / total and export date appear in the custom footer. Disable browser Headers and footers to avoid duplicate numbering. | اختر حفظ بصيغة PDF. يظهر رقم الصفحة / العدد الكلي وتاريخ التصدير أسفل الصفحة. عطّل رؤوس الصفحات وتذييلاتها لتجنب تكرار الترقيم." : "Choose Save as PDF and ENABLE browser Headers and footers for page numbering. For the custom centered page number / total and date, use Chrome or Edge. | اختر حفظ بصيغة PDF وفعّل رؤوس الصفحات وتذييلاتها لإظهار أرقام الصفحات. للحصول على الترقيم المخصص في الوسط مع التاريخ استخدم Chrome أو Edge.";
+ note.hidden=false;note.textContent="Choose Save as PDF. Disable browser Headers and footers to remove the automatic title and URL. The custom page footer requires a browser supporting CSS page margin boxes. | اختر حفظ بصيغة PDF وعطّل رؤوس الصفحات وتذييلاتها لإخفاء عنوان الموقع ورابطه التلقائيين. يتطلب التذييل المخصص متصفحا يدعم هوامش صفحات CSS.";
  if(warnings.length)note.textContent+=" ⚠ "+[...new Set(warnings)].join(" · ");
  $("ag-print-document").setAttribute("aria-busy","false");save.disabled=false;
 }
-function supportsPageFooter(){
- const probe=document.createElement("style");probe.textContent="@page{@bottom-center{content:counter(page)}}";document.head.append(probe);
- try{return Array.from(probe.sheet.cssRules[0]?.cssRules||[]).some(rule=>rule.cssText.includes("@bottom-center"))}catch{return false}finally{probe.remove()}
-}
 function updatePrintStamp(){
- if(!supportsPageFooter())return;
  const now=new Date();
  const stamp=new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(now).replace(",","");
  let style=document.getElementById("ag-print-page-stamp");
  if(!style){style=document.createElement("style");style.id="ag-print-page-stamp";document.head.append(style)}
- style.textContent='@media print{@page{@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-center{content:"الصفحة " counter(page) " من " counter(pages);direction:rtl;font:bold 10pt Arial;color:#286766}@bottom-right{content:none}}}';
+ style.textContent='@media print{@page{@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-center{content:counter(page) " / " counter(pages) "     |     '+stamp+'";font:9pt Arial;color:#444}@bottom-right{content:none}}}';
 }
 window.addEventListener("beforeprint",updatePrintStamp);
 save.addEventListener("click",()=>{updatePrintStamp();window.print()});retry.addEventListener("click",()=>location.reload());
