@@ -150,10 +150,12 @@ async function capturePart(part,i){
   const styles=scopedStyles(doc,ids,"#"+root.id);
   rewriteTree(html,ids,doc.baseURI);
   const style=document.createElement("style");style.dataset.agPartStyle=String(i+1);style.textContent=styles;document.head.append(style);
+  // Target a small, non-fragmenting box at the beginning, not the multi-page section.
+  const start=document.createElement("div");start.id="ag-print-start-"+(i+1);start.setAttribute("aria-hidden","true");start.style.cssText="display:block!important;position:relative!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;border:0!important;break-after:avoid-page;break-inside:avoid-page;scroll-margin-top:90px";root.prepend(start);
   holder.append(root);
   part.en=part.en||main.querySelector("h1")?.textContent.trim()||"Part "+(i+1);
   part.ar=part.ar||main.querySelector(".hero [lang=ar]")?.textContent.trim()||"";
-  const li=document.createElement("li"),a=document.createElement("a");a.href="#"+root.id;a.append(document.createTextNode(part.en));if(part.ar){const span=document.createElement("span");span.lang="ar";span.dir="rtl";span.textContent=part.ar;a.append(span)}li.append(a);toc.append(li);
+  const li=document.createElement("li"),a=document.createElement("a");a.href="#"+start.id;a.append(document.createTextNode(part.en));if(part.ar){const span=document.createElement("span");span.lang="ar";span.dir="rtl";span.textContent=part.ar;a.append(span)}li.append(a);toc.append(li);
  } finally {frame.remove()}
 }
 
