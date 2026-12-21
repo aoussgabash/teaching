@@ -283,7 +283,7 @@ function updatePrintStamp(){
  const stamp=new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(now).replace(",","");
  let style=document.getElementById("ag-print-page-stamp");
  if(!style){style=document.createElement("style");style.id="ag-print-page-stamp";document.head.append(style)}
- style.textContent='@media print{@page{@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-center{content:counter(page) " / " counter(pages) "     |     '+stamp+'";font:9pt Arial;color:#444}@bottom-right{content:none}}}';
+ style.textContent='@media print{@page{@top-left{content:none}@top-center{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-center{content:"الصفحة " counter(page) " من " counter(pages);direction:rtl;font:bold 10pt Arial;color:#286766}@bottom-right{content:none}}}';
 }
 window.addEventListener("beforeprint",updatePrintStamp);
 save.addEventListener("click",()=>{updatePrintStamp();window.print()});retry.addEventListener("click",()=>location.reload());
